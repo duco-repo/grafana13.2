@@ -315,6 +315,22 @@ func TestReceiverTestingService_PatchIntegrationAndTest(t *testing.T) {
 		amMock.AssertCalled(t, "TestIntegration", mock.Anything, existingReceiver.Name, i, expectedAlert)
 	})
 
+	t.Run("notifier errors redact stored settings and preserve the diagnostic", func(t *testing.T) {
+		amMock := alertmanager_mock.NewAlertmanagerMock(t)
+		status := alertingModels.IntegrationStatus(expectedResult)
+		status.LastNotifyAttemptError = "rejected test-secret-user with test-secret-pass for test-secret-user"
+		amMock.EXPECT().TestIntegration(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(status, nil)
+		amProviderFake.AlertmanagerForFunc = func(int64) (Alertmanager, error) { return amMock, nil }
+		t.Cleanup(func() { amProviderFake.AlertmanagerForFunc = nil })
+
+		i := existingIntegration.Clone()
+		i.SecureSettings = nil
+		result, err := svc.PatchIntegrationAndTest(t.Context(), authorizedUser, alert, receiverUID, i, []string{"username", "password"})
+		require.NoError(t, err)
+		require.Equal(t, "rejected [REDACTED] with [REDACTED] for [REDACTED]", result.LastNotifyAttemptError)
+		amMock.AssertExpectations(t)
+	})
+
 	t.Run("integration is patched and tested successfully", func(t *testing.T) {
 		amMock := alertmanager_mock.NewAlertmanagerMock(t)
 		amMock.EXPECT().TestIntegration(mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(alertingModels.IntegrationStatus(expectedResult), nil)

@@ -12,10 +12,15 @@ import (
 
 	folders "github.com/grafana/grafana/apps/folder/pkg/apis/folder/v1"
 	provisioning "github.com/grafana/grafana/apps/provisioning/pkg/apis/provisioning/v0alpha1"
+	"github.com/grafana/grafana/pkg/apimachinery/utils"
+	"github.com/grafana/grafana/pkg/registry/apis/provisioning/resources"
 	"github.com/grafana/grafana/pkg/tests/apis/provisioning/common"
 )
 
 const folderMetadataFileName = "_folder.json"
+
+// Use the original fixture even when the checkout stores symlinks as plain text.
+const allPanelsDashboard = "../../../../../devenv/dev-dashboards/all-panels.json"
 
 // TestIntegrationProvisioning_FixFolderMetadata_MissingFile verifies that the
 // fix-folder-metadata job creates _folder.json files for folders that don't
@@ -34,7 +39,7 @@ func TestIntegrationProvisioning_FixFolderMetadata_MissingFile(t *testing.T) {
 		Copies: map[string]string{
 			// A dashboard inside parent/child/ causes both folders to be
 			// created in Grafana during sync.
-			"../testdata/all-panels.json": "parent/child/dashboard.json",
+			allPanelsDashboard: "parent/child/dashboard.json",
 		},
 		// root folder + parent + parent/child
 	})
@@ -57,6 +62,88 @@ func TestIntegrationProvisioning_FixFolderMetadata_MissingFile(t *testing.T) {
 		"parent and child folders should have different UIDs")
 }
 
+// TestIntegrationProvisioning_FixFolderMetadata_PreservesFolderIdentity verifies
+// that the job pins the existing folder UID, so the next sync neither replaces
+// the folder nor reparents its dashboards, and the folder keeps its ACL.
+func TestIntegrationProvisioning_FixFolderMetadata_PreservesFolderIdentity(t *testing.T) {
+	helper := sharedHelper(t)
+
+	const repoName = "fix-meta-preserve-uid"
+	repoPath := filepath.Join(helper.ProvisioningPath, repoName)
+	helper.CreateLocalRepo(t, common.TestRepo{
+		Name:       repoName,
+		LocalPath:  repoPath,
+		SyncTarget: "folder",
+		Workflows:  []string{"write"},
+		Copies: map[string]string{
+			allPanelsDashboard: "protected/dashboard.json",
+		},
+	})
+	helper.RequireRepoDashboardCount(t, repoName, 1)
+
+	wantUID := resources.ParseFolder("protected/", repoName).ID
+	_, err := helper.Folders.Resource.Get(t.Context(), wantUID, metav1.GetOptions{})
+	require.NoError(t, err, "folder should exist under its path-derived UID before the job")
+
+	common.SetFolderPermissions(t, helper, wantUID, common.RolePermission{Role: "Admin", Permission: common.FolderPermissionAdmin})
+	permsBefore := common.FolderPermissions(t, helper, wantUID)
+	common.RequirePermissionContainsRole(t, permsBefore, "Admin", common.FolderPermissionAdmin)
+
+	runFixFolderMetadataJob(t, helper, repoName)
+	gotUID, _ := requireValidFolderMetadata(t, helper, repoName, "protected")
+	require.Equal(t, wantUID, gotUID, "_folder.json must pin the existing folder UID")
+	metadata, err := os.ReadFile(filepath.Join(repoPath, "protected", folderMetadataFileName)) //nolint:gosec
+	require.NoError(t, err)
+
+	helper.SyncAndWait(t, repoName, nil)
+	// SyncAndWait accepts warnings, so prove the sync applied the new metadata.
+	requireRepoFolderChecksum(t, helper, repoName, "protected", sha1Hex(metadata))
+
+	_, err = helper.Folders.Resource.Get(t.Context(), wantUID, metav1.GetOptions{})
+	require.NoError(t, err, "folder must keep its identity after sync")
+	dash, err := helper.DashboardsV1.Resource.Get(t.Context(), "n1jR8vnnz", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, wantUID, dash.GetAnnotations()[utils.AnnoKeyFolder], "dashboard must not be reparented")
+	common.RequireRolePermissionSetEqual(t, permsBefore, common.FolderPermissions(t, helper, wantUID))
+}
+
+// TestIntegrationProvisioning_FixFolderMetadata_UIDOwnedByMovedFolder verifies
+// that the job does not reuse a path-derived UID that a folder at another path
+// already owns. Here protected/ is fixed and moved to moved/ (taking its pinned
+// UID along), then a new protected/ is created without metadata.
+func TestIntegrationProvisioning_FixFolderMetadata_UIDOwnedByMovedFolder(t *testing.T) {
+	helper := sharedHelper(t)
+
+	const repoName = "fix-meta-moved-uid"
+	repoPath := filepath.Join(helper.ProvisioningPath, repoName)
+	helper.CreateLocalRepo(t, common.TestRepo{
+		Name:       repoName,
+		LocalPath:  repoPath,
+		SyncTarget: "folder",
+		Workflows:  []string{"write"},
+		Copies: map[string]string{
+			allPanelsDashboard: "protected/dashboard.json",
+		},
+	})
+	helper.RequireRepoDashboardCount(t, repoName, 1)
+
+	pathUID := resources.ParseFolder("protected/", repoName).ID
+	runFixFolderMetadataJob(t, helper, repoName)
+	gotUID, _ := requireValidFolderMetadata(t, helper, repoName, "protected")
+	require.Equal(t, pathUID, gotUID)
+
+	require.NoError(t, os.Rename(filepath.Join(repoPath, "protected"), filepath.Join(repoPath, "moved")))
+	helper.SyncAndWait(t, repoName, nil)
+	common.RequireFolderState(t, helper.Folders, pathUID, "protected", "moved", repoName)
+
+	require.NoError(t, os.MkdirAll(filepath.Join(repoPath, "protected"), 0o750))
+	require.NoError(t, os.WriteFile(filepath.Join(repoPath, "protected", ".keep"), nil, 0o600))
+
+	runFixFolderMetadataJob(t, helper, repoName)
+	newUID, _ := requireValidFolderMetadata(t, helper, repoName, "protected")
+	require.NotEqual(t, pathUID, newUID, "new protected/ must not take the UID owned by moved/")
+}
+
 // TestIntegrationProvisioning_FixFolderMetadata_ValidFile verifies that the
 // fix-folder-metadata job leaves already-correct _folder.json files unchanged.
 func TestIntegrationProvisioning_FixFolderMetadata_ValidFile(t *testing.T) {
@@ -71,7 +158,7 @@ func TestIntegrationProvisioning_FixFolderMetadata_ValidFile(t *testing.T) {
 		SyncTarget: "folder",
 		Workflows:  []string{"write"},
 		Copies: map[string]string{
-			"../testdata/all-panels.json": "parent/child/dashboard.json",
+			allPanelsDashboard: "parent/child/dashboard.json",
 		},
 	})
 
@@ -110,7 +197,7 @@ func TestIntegrationProvisioning_FixFolderMetadata_SkipsExistingMetadata(t *test
 		SyncTarget: "folder",
 		Workflows:  []string{"write"},
 		Copies: map[string]string{
-			"../testdata/all-panels.json": "parent/child/dashboard.json",
+			allPanelsDashboard: "parent/child/dashboard.json",
 		},
 	})
 
@@ -147,7 +234,7 @@ func TestIntegrationProvisioning_FixFolderMetadata_SkipsMalformedMetadata(t *tes
 		SyncTarget: "folder",
 		Workflows:  []string{"write"},
 		Copies: map[string]string{
-			"../testdata/all-panels.json": "parent/child/dashboard.json",
+			allPanelsDashboard: "parent/child/dashboard.json",
 		},
 	})
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/grafana/grafana/pkg/infra/log"
 	"github.com/grafana/grafana/pkg/models"
+	"github.com/grafana/grafana/pkg/services/apiserver/endpoints/request"
 	"github.com/grafana/grafana/pkg/services/featuremgmt"
 	"github.com/grafana/grafana/pkg/setting"
 )
@@ -77,6 +79,27 @@ func TestGetUrl(t *testing.T) {
 	})
 }
 
+func TestGenerateImageRendererURL_CallbackOrg(t *testing.T) {
+	for _, renderType := range []RenderType{RenderPNG, RenderPDF, RenderCSV} {
+		for _, path := range []string{"d/dashboard", "d/dashboard?kiosk", "d/dashboard?orgId=1&orgId=2&kiosk"} {
+			t.Run(string(renderType)+"/"+path, func(t *testing.T) {
+				rs := &RenderingService{
+					Cfg:                 &setting.Cfg{RendererServerUrl: "http://renderer.example/render"},
+					rendererCallbackURL: "http://grafana.example/",
+				}
+				opts := Opts{CommonOpts: CommonOpts{AuthOpts: AuthOpts{OrgID: 3}, Path: path}}
+				rendererURL, err := rs.generateImageRendererURL(renderType, opts, "render-key")
+				require.NoError(t, err)
+				callbackURL, err := url.Parse(rendererURL.Query().Get("url"))
+				require.NoError(t, err)
+				require.Equal(t, "/d/dashboard", callbackURL.Path)
+				require.Equal(t, []string{"3"}, callbackURL.Query()["orgId"])
+				require.Equal(t, "1", callbackURL.Query().Get("render"))
+			})
+		}
+	}
+}
+
 func TestRenderErrorImage(t *testing.T) {
 	path, err := filepath.Abs("../../../")
 	require.NoError(t, err)
@@ -89,19 +112,19 @@ func TestRenderErrorImage(t *testing.T) {
 	t.Run("No theme set returns error image with dark theme", func(t *testing.T) {
 		result, err := rs.RenderErrorImage("", nil)
 		require.NoError(t, err)
-		assert.Equal(t, result.FilePath, path+"/public/img/rendering_error_dark.png")
+		assert.Equal(t, filepath.Join(path, "public", "img", "rendering_error_dark.png"), result.FilePath)
 	})
 
 	t.Run("Timeout error returns timeout error image", func(t *testing.T) {
 		result, err := rs.RenderErrorImage(models.ThemeLight, ErrTimeout)
 		require.NoError(t, err)
-		assert.Equal(t, result.FilePath, path+"/public/img/rendering_timeout_light.png")
+		assert.Equal(t, filepath.Join(path, "public", "img", "rendering_timeout_light.png"), result.FilePath)
 	})
 
 	t.Run("Generic error returns error image", func(t *testing.T) {
 		result, err := rs.RenderErrorImage(models.ThemeLight, errors.New("an error"))
 		require.NoError(t, err)
-		assert.Equal(t, result.FilePath, path+"/public/img/rendering_error_light.png")
+		assert.Equal(t, filepath.Join(path, "public", "img", "rendering_error_light.png"), result.FilePath)
 	})
 
 	t.Run("Unknown image path returns error", func(t *testing.T) {
@@ -133,9 +156,10 @@ func TestRenderLimitImage(t *testing.T) {
 		},
 		log: log.New("test"),
 		perRequestRenderKeyProvider: &jwtRenderKeyProvider{
-			authToken: []byte("test"),
-			keyExpiry: time.Hour,
-			log:       log.New("test"),
+			authToken:  []byte("test"),
+			keyExpiry:  time.Hour,
+			log:        log.New("test"),
+			namespacer: request.GetNamespaceMapper(nil),
 		},
 	}
 	rs.inProgressCount.Store(2)
@@ -148,17 +172,17 @@ func TestRenderLimitImage(t *testing.T) {
 		{
 			name:     "Light theme returns light image",
 			theme:    models.ThemeLight,
-			expected: path + "/public/img/rendering_limit_light.png",
+			expected: filepath.Join(path, "public", "img", "rendering_limit_light.png"),
 		},
 		{
 			name:     "Dark theme returns dark image",
 			theme:    models.ThemeDark,
-			expected: path + "/public/img/rendering_limit_dark.png",
+			expected: filepath.Join(path, "public", "img", "rendering_limit_dark.png"),
 		},
 		{
 			name:     "No theme returns dark image",
 			theme:    "",
-			expected: path + "/public/img/rendering_limit_dark.png",
+			expected: filepath.Join(path, "public", "img", "rendering_limit_dark.png"),
 		},
 	}
 
@@ -179,9 +203,10 @@ func TestRenderLimitImageError(t *testing.T) {
 		},
 		log: log.New("test"),
 		perRequestRenderKeyProvider: &jwtRenderKeyProvider{
-			authToken: []byte("test"),
-			keyExpiry: time.Hour,
-			log:       log.New("test"),
+			authToken:  []byte("test"),
+			keyExpiry:  time.Hour,
+			log:        log.New("test"),
+			namespacer: request.GetNamespaceMapper(nil),
 		},
 	}
 	rs.inProgressCount.Store(2)
