@@ -21,6 +21,23 @@ If PostgreSQL connections previously relied on implicit home-directory files,
 configure their credentials and certificates explicitly before upgrading.
 The experimental plugin frontend sandbox is disabled in this release.
 
+## Dependency patches
+
+The [Yarn patch directory](../../.yarn/patches) is part of the build context.
+Keep changes to the resolutions and lockfile together.
+
+- Plugins share React Router 6 through the version 5 compatibility package.
+  The patch for `@remix-run/router` 1.23.4 uses a linear scan for trailing
+  slashes, normalizes path separators and checks redirects. When migrating
+  the shared router, rerun [the compatibility tests](../../public/app/routes/routerCompatibility.test.tsx)
+  and check both the browser and CommonJS entry points.
+- The Promzard 2 patch restricts template parameter names to simple identifiers.
+  Remove it when the release tooling drops that dependency or a fixed version
+  is available. Version-only audits still report Promzard and React Router.
+- The tar 8 adapters cover Levitate, Lerna, node-gyp and pacote. On changes to
+  those packages, check file extraction, filtered streams and a local package
+  round trip before publishing.
+
 ## Embedded host integration
 
 The default bootstrap property is `window.__grafanaEmbedRuntime`. It accepts

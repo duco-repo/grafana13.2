@@ -1,3 +1,15 @@
+# 13.2.1-e.5 (2026-12-26)
+
+- Restrict automatic dashboard imports, updates and removal to app plugins.
+  Dashboards shipped with data sources are templates. Import them with a
+  selected data source to preserve the intended mapping. Disabling a data
+  source plugin leaves previously imported dashboards in place.
+- Update frontend and build dependencies. Keep React Router 5 and 6 plugin
+  compatibility, improve route matching and validate redirect destinations.
+- Adapt the packaging tools to tar 8 streams and validate prompt context
+  keys. See the [dependency notes](packaging/container/BUILD.md#dependency-patches)
+  for the version-specific patches.
+
 # 13.2.1-e.4 (2026-12-26)
 
 This distribution retains its 13.2.1 base and includes the following upstream security backports.
