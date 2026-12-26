@@ -20,6 +20,55 @@ import (
 	"github.com/grafana/grafana/pkg/services/pluginsintegration/pluginstore"
 )
 
+func TestDashboardUpdaterRequiresAppOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		pluginType plugins.Type
+	}{
+		{"data source", plugins.TypeDataSource},
+		{"panel", plugins.TypePanel},
+		{"unknown type", ""},
+	} {
+		scenario(t, tc.name, scenarioInput{
+			storedPluginSettings: []*pluginsettings.DTO{
+				{PluginID: "test", Enabled: true, OrgID: 2, PluginVersion: "1.0.0"},
+				{PluginID: "test", Enabled: true, OrgID: 3, PluginVersion: "1.0.0"},
+			},
+			installedPlugins: []pluginstore.Plugin{
+				{JSONData: plugins.JSONData{ID: "test", Type: tc.pluginType, Info: plugins.Info{Version: "1.1.0"}}},
+			},
+			pluginDashboards: []*plugindashboards.PluginDashboard{
+				{PluginId: "test", DashboardId: 1, Imported: true, Revision: 1, ImportedRevision: 1},
+				{PluginId: "test", Reference: "template.json", Revision: 1},
+				{PluginId: "test", DashboardId: 2, Imported: true, Revision: 2, ImportedRevision: 1},
+				{PluginId: "test", DashboardId: 3, UID: "customized", Removed: true},
+			},
+		}, func(s *scenarioContext) {
+			s.dashboardUpdater.updateAppDashboards(context.Background())
+			for _, enabled := range []bool{true, false} {
+				require.NoError(s.t, s.bus.Publish(context.Background(), &pluginsettings.PluginStateChangedEvent{
+					PluginId: "test", OrgId: 2, Enabled: enabled,
+				}))
+			}
+			require.Empty(s.t, s.importDashboardArgs)
+			require.Empty(s.t, s.dashboardPluginService.args)
+			require.Empty(s.t, s.dashboardService.deleteDashboardArgs)
+			require.Empty(s.t, s.pluginSettingsService.versionUpdates)
+		})
+	}
+
+	scenario(t, "missing plugin", scenarioInput{
+		pluginDashboards: []*plugindashboards.PluginDashboard{{PluginId: "test", DashboardId: 1}},
+	}, func(s *scenarioContext) {
+		event := &pluginsettings.PluginStateChangedEvent{PluginId: "test", OrgId: 2}
+		require.NoError(s.t, s.bus.Publish(context.Background(), event))
+		require.Empty(s.t, s.dashboardPluginService.args)
+		require.Empty(s.t, s.dashboardService.deleteDashboardArgs)
+		event.Enabled = true
+		require.ErrorContains(s.t, s.bus.Publish(context.Background(), event), "plugin test not found")
+	})
+}
+
 func TestDashboardUpdater(t *testing.T) {
 	t.Run("updateAppDashboards", func(t *testing.T) {
 		scenario(t, "Without any stored plugin settings shouldn't delete/import any dashboards",
@@ -88,6 +137,8 @@ func TestDashboardUpdater(t *testing.T) {
 				installedPlugins: []pluginstore.Plugin{
 					{
 						JSONData: plugins.JSONData{
+							ID:   "test",
+							Type: plugins.TypeApp,
 							Info: plugins.Info{
 								Version: "1.0.0",
 							},
@@ -120,6 +171,8 @@ func TestDashboardUpdater(t *testing.T) {
 				installedPlugins: []pluginstore.Plugin{
 					{
 						JSONData: plugins.JSONData{
+							ID:   "test",
+							Type: plugins.TypeApp,
 							Info: plugins.Info{
 								Version: "1.0.1",
 							},
@@ -156,7 +209,8 @@ func TestDashboardUpdater(t *testing.T) {
 				installedPlugins: []pluginstore.Plugin{
 					{
 						JSONData: plugins.JSONData{
-							ID: "test",
+							ID:   "test",
+							Type: plugins.TypeApp,
 							Info: plugins.Info{
 								Version: "1.0.1",
 							},
@@ -191,6 +245,9 @@ func TestDashboardUpdater(t *testing.T) {
 				require.Equal(t, int64(2), ctx.dashboardService.deleteDashboardArgs[0].orgId)
 				require.Equal(t, int64(3), ctx.dashboardService.deleteDashboardArgs[0].dashboardId)
 
+				require.Equal(t, []pluginsettings.UpdatePluginVersionArgs{
+					{PluginID: "test", OrgID: 2, PluginVersion: "1.0.1"},
+				}, ctx.pluginSettingsService.versionUpdates)
 				require.Len(t, ctx.importDashboardArgs, 1)
 				require.Equal(t, "test", ctx.importDashboardArgs[0].PluginId)
 				require.Equal(t, "updated.json", ctx.importDashboardArgs[0].Path)
@@ -207,7 +264,11 @@ func TestDashboardUpdater(t *testing.T) {
 
 	t.Run("handlePluginStateChanged", func(t *testing.T) {
 		scenario(t, "When app plugin is disabled that doesn't have any imported dashboards shouldn't delete any",
-			scenarioInput{}, func(ctx *scenarioContext) {
+			scenarioInput{
+				installedPlugins: []pluginstore.Plugin{
+					{JSONData: plugins.JSONData{ID: "test", Type: plugins.TypeApp}},
+				},
+			}, func(ctx *scenarioContext) {
 				err := ctx.bus.Publish(context.Background(), &pluginsettings.PluginStateChangedEvent{
 					PluginId: "test",
 					OrgId:    2,
@@ -234,7 +295,8 @@ func TestDashboardUpdater(t *testing.T) {
 			installedPlugins: []pluginstore.Plugin{
 				{
 					JSONData: plugins.JSONData{
-						ID: "test",
+						ID:   "test",
+						Type: plugins.TypeApp,
 					},
 				},
 			},
@@ -282,7 +344,8 @@ func TestDashboardUpdater(t *testing.T) {
 			installedPlugins: []pluginstore.Plugin{
 				{
 					JSONData: plugins.JSONData{
-						ID: "test",
+						ID:   "test",
+						Type: plugins.TypeApp,
 						Info: plugins.Info{
 							Version: "1.0.0",
 						},
@@ -402,6 +465,7 @@ func (m *importDashboardServiceMock) ImportDashboard(ctx context.Context, req *d
 type pluginsSettingsServiceMock struct {
 	service.Service
 
+	versionUpdates        []pluginsettings.UpdatePluginVersionArgs
 	storedPluginSettings  []*pluginsettings.DTO
 	getPluginSettingsArgs []int64
 	err                   error
@@ -437,7 +501,8 @@ func (s *pluginsSettingsServiceMock) GetPluginSettingByPluginID(_ context.Contex
 	return nil, s.err
 }
 
-func (s *pluginsSettingsServiceMock) UpdatePluginSettingPluginVersion(_ context.Context, _ *pluginsettings.UpdatePluginVersionArgs) error {
+func (s *pluginsSettingsServiceMock) UpdatePluginSettingPluginVersion(_ context.Context, args *pluginsettings.UpdatePluginVersionArgs) error {
+	s.versionUpdates = append(s.versionUpdates, *args)
 	return s.err
 }
 
@@ -503,7 +568,6 @@ func scenario(t *testing.T, desc string, input scenarioInput, f func(ctx *scenar
 	tracer := tracing.InitializeTracerForTest()
 
 	sCtx := &scenarioContext{
-		t:                              t,
 		bus:                            bus.ProvideBus(tracer),
 		importDashboardArgs:            []*dashboardimport.ImportDashboardRequest{},
 		importDashboardContexts:        []context.Context{},
@@ -607,6 +671,7 @@ func scenario(t *testing.T, desc string, input scenarioInput, f func(ctx *scenar
 	)
 
 	t.Run(desc, func(t *testing.T) {
+		sCtx.t = t
 		f(sCtx)
 	})
 }

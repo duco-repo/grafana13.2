@@ -72,7 +72,9 @@ func (du *DashboardUpdater) updateAppDashboards(ctx context.Context) {
 
 		serviceCtx, serviceRequester := identity.WithServiceIdentity(ctx, pluginSetting.OrgID)
 		if pluginDef, exists := du.pluginStore.Plugin(serviceCtx, pluginSetting.PluginID); exists {
-			if pluginDef.Info.Version != pluginSetting.PluginVersion {
+			// Data source dashboards are templates imported with a user-selected mapping.
+			// Only apps own the lifecycle of the dashboards they ship.
+			if pluginDef.IsApp() && pluginDef.Info.Version != pluginSetting.PluginVersion {
 				du.syncPluginDashboards(serviceCtx, serviceRequester, pluginDef, pluginSetting.OrgID)
 			}
 		}
@@ -139,12 +141,19 @@ func (du *DashboardUpdater) handlePluginStateChanged(ctx context.Context, event 
 	du.logger.Info("Plugin state changed", "pluginId", event.PluginId, "enabled", event.Enabled)
 	ctx, requester := identity.WithServiceIdentity(ctx, event.OrgId)
 
-	if event.Enabled {
-		p, exists := du.pluginStore.Plugin(ctx, event.PluginId)
-		if !exists {
+	p, exists := du.pluginStore.Plugin(ctx, event.PluginId)
+	if !exists {
+		if event.Enabled {
 			return fmt.Errorf("plugin %s not found. Could not sync plugin dashboards", event.PluginId)
 		}
+		du.logger.Warn("Cannot determine dashboard ownership for missing plugin", "pluginId", event.PluginId)
+		return nil
+	}
+	if !p.IsApp() {
+		return nil
+	}
 
+	if event.Enabled {
 		du.syncPluginDashboards(ctx, requester, p, event.OrgId)
 	} else {
 		query := dashboards.GetDashboardsByPluginIDQuery{PluginID: event.PluginId, OrgID: event.OrgId}
