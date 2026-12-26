@@ -1,0 +1,244 @@
+diff --git a/dist/router.cjs.js b/dist/router.cjs.js
+index 1cfb9d8..f1d72c4 100644
+--- a/dist/router.cjs.js
++++ b/dist/router.cjs.js
+@@ -1063,4 +1063,10 @@ function generatePath(originalPath, params) {
+  */
+
++function trimRouteSlashes(path, minimum = 0) {
++  let end = path.length;
++  while (end > minimum && path.charCodeAt(end - 1) === 47) end--;
++  return path.slice(0, end);
++}
++
+ /**
+  * Performs pattern matching on a URL pathname and returns information about
+@@ -1081,5 +1087,5 @@ function matchPath(pattern, pathname) {
+   if (!match) return null;
+   let matchedPathname = match[0];
+-  let pathnameBase = matchedPathname.replace(/(.)\/+$/, "$1");
++  let pathnameBase = trimRouteSlashes(matchedPathname, 1);
+   let captureGroups = match.slice(1);
+   let params = compiledParams.reduce((memo, _ref, index) => {
+@@ -1092,5 +1098,5 @@ function matchPath(pattern, pathname) {
+     if (paramName === "*") {
+       let splatValue = captureGroups[index] || "";
+-      pathnameBase = matchedPathname.slice(0, matchedPathname.length - splatValue.length).replace(/(.)\/+$/, "$1");
++      pathnameBase = trimRouteSlashes(matchedPathname.slice(0, matchedPathname.length - splatValue.length), 1);
+     }
+     const value = captureGroups[index];
+@@ -1195,5 +1201,6 @@ function resolvePath(to, fromPathname) {
+   let pathname;
+   if (toPathname) {
+-    toPathname = removeDoubleSlashes(toPathname);
++    // Normalize browser path separators before collapsing repeated slashes.
++    toPathname = removeDoubleSlashes(toPathname.replace(/[\t\r\n]/g, "").replace(/\\/g, "/"));
+     if (toPathname.startsWith("/")) {
+       pathname = resolvePathname(toPathname.substring(1), "/");
+@@ -1211,5 +1218,5 @@ function resolvePath(to, fromPathname) {
+ }
+ function resolvePathname(relativePath, fromPathname) {
+-  let segments = fromPathname.replace(/\/+$/, "").split("/");
++  let segments = trimRouteSlashes(fromPathname).split("/");
+   let relativeSegments = relativePath.split("/");
+   relativeSegments.forEach(segment => {
+@@ -1345,5 +1352,5 @@ const joinPaths = paths => removeDoubleSlashes(paths.join("/"));
+  * @private
+  */
+-const normalizePathname = pathname => pathname.replace(/\/+$/, "").replace(/^\/*/, "/");
++const normalizePathname = pathname => trimRouteSlashes(pathname).replace(/^\/*/, "/");
+
+ /**
+@@ -4995,8 +5002,20 @@ async function convertDataStrategyResultToDataResult(dataStrategyResult) {
+ }
+
++// Only an explicit absolute or protocol-relative redirect may change origins.
++function validateRedirectTarget(location, currentUrl) {
++  const target = new URL(location, currentUrl);
++  if (target.origin === currentUrl.origin || location.startsWith("//")) return;
++  const protocol = target.protocol;
++  if (!location.toLowerCase().startsWith(protocol) ||
++      (target.host && !location.slice(protocol.length).startsWith("//"))) {
++    throw new Error("Invalid redirect location");
++  }
++}
++
+ // Support relative routing in internal redirects
+ function normalizeRelativeRoutingRedirectResponse(response, request, routeId, matches, basename, v7_relativeSplatPath) {
+   let location = response.headers.get("Location");
+   invariant(location, "Redirects returned/thrown from loaders/actions must have a Location header");
++  validateRedirectTarget(location, new URL(request.url));
+   if (!ABSOLUTE_URL_REGEX.test(location)) {
+     let trimmedMatches = matches.slice(0, matches.findIndex(m => m.route.id === routeId) + 1);
+@@ -5012,4 +5031,5 @@ function normalizeRedirectLocation(location, currentUrl, basename, historyInstan
+   // eslint-disable-next-line no-script-url
+   "javascript:"];
++  validateRedirectTarget(location, currentUrl);
+   if (ABSOLUTE_URL_REGEX.test(location)) {
+     // Strip off the protocol+origin for same-origin + same-basename absolute redirects
+diff --git a/dist/router.js b/dist/router.js
+index 086c347..5a00263 100644
+--- a/dist/router.js
++++ b/dist/router.js
+@@ -769,4 +769,10 @@ function generatePath(originalPath, params) {
+   return prefix + segments.join("/");
+ }
++function trimRouteSlashes(path, minimum = 0) {
++  let end = path.length;
++  while (end > minimum && path.charCodeAt(end - 1) === 47) end--;
++  return path.slice(0, end);
++}
++
+ /**
+  * Performs pattern matching on a URL pathname and returns information about
+@@ -787,5 +793,5 @@ function matchPath(pattern, pathname) {
+   if (!match) return null;
+   let matchedPathname = match[0];
+-  let pathnameBase = matchedPathname.replace(/(.)\/+$/, "$1");
++  let pathnameBase = trimRouteSlashes(matchedPathname, 1);
+   let captureGroups = match.slice(1);
+   let params = compiledParams.reduce((memo, _ref, index) => {
+@@ -798,5 +804,5 @@ function matchPath(pattern, pathname) {
+     if (paramName === "*") {
+       let splatValue = captureGroups[index] || "";
+-      pathnameBase = matchedPathname.slice(0, matchedPathname.length - splatValue.length).replace(/(.)\/+$/, "$1");
++      pathnameBase = trimRouteSlashes(matchedPathname.slice(0, matchedPathname.length - splatValue.length), 1);
+     }
+     const value = captureGroups[index];
+@@ -898,5 +904,6 @@ function resolvePath(to, fromPathname) {
+   let pathname;
+   if (toPathname) {
+-    toPathname = removeDoubleSlashes(toPathname);
++    // Normalize browser path separators before collapsing repeated slashes.
++    toPathname = removeDoubleSlashes(toPathname.replace(/[\t\r\n]/g, "").replace(/\\/g, "/"));
+     if (toPathname.startsWith("/")) {
+       pathname = resolvePathname(toPathname.substring(1), "/");
+@@ -914,5 +921,5 @@ function resolvePath(to, fromPathname) {
+ }
+ function resolvePathname(relativePath, fromPathname) {
+-  let segments = fromPathname.replace(/\/+$/, "").split("/");
++  let segments = trimRouteSlashes(fromPathname).split("/");
+   let relativeSegments = relativePath.split("/");
+   relativeSegments.forEach(segment => {
+@@ -1038,5 +1045,5 @@ const joinPaths = paths => removeDoubleSlashes(paths.join("/"));
+  * @private
+  */
+-const normalizePathname = pathname => pathname.replace(/\/+$/, "").replace(/^\/*/, "/");
++const normalizePathname = pathname => trimRouteSlashes(pathname).replace(/^\/*/, "/");
+ /**
+  * @private
+@@ -4410,8 +4417,20 @@ async function convertDataStrategyResultToDataResult(dataStrategyResult) {
+   };
+ }
++// Only an explicit absolute or protocol-relative redirect may change origins.
++function validateRedirectTarget(location, currentUrl) {
++  const target = new URL(location, currentUrl);
++  if (target.origin === currentUrl.origin || location.startsWith("//")) return;
++  const protocol = target.protocol;
++  if (!location.toLowerCase().startsWith(protocol) ||
++      (target.host && !location.slice(protocol.length).startsWith("//"))) {
++    throw new Error("Invalid redirect location");
++  }
++}
++
+ // Support relative routing in internal redirects
+ function normalizeRelativeRoutingRedirectResponse(response, request, routeId, matches, basename, v7_relativeSplatPath) {
+   let location = response.headers.get("Location");
+   invariant(location, "Redirects returned/thrown from loaders/actions must have a Location header");
++  validateRedirectTarget(location, new URL(request.url));
+   if (!ABSOLUTE_URL_REGEX.test(location)) {
+     let trimmedMatches = matches.slice(0, matches.findIndex(m => m.route.id === routeId) + 1);
+@@ -4427,4 +4446,5 @@ function normalizeRedirectLocation(location, currentUrl, basename, historyInstan
+   // eslint-disable-next-line no-script-url
+   "javascript:"];
++  validateRedirectTarget(location, currentUrl);
+   if (ABSOLUTE_URL_REGEX.test(location)) {
+     // Strip off the protocol+origin for same-origin + same-basename absolute redirects
+diff --git a/router.ts b/router.ts
+index a064e23..6ab9d2e 100644
+--- a/router.ts
++++ b/router.ts
+@@ -5121,4 +5121,15 @@ async function convertDataStrategyResultToDataResult(
+ }
+
++// Only an explicit absolute or protocol-relative redirect may change origins.
++function validateRedirectTarget(location: string, currentUrl: URL): void {
++  const target = new URL(location, currentUrl);
++  if (target.origin === currentUrl.origin || location.startsWith("//")) return;
++  const protocol = target.protocol;
++  if (!location.toLowerCase().startsWith(protocol) ||
++      (target.host && !location.slice(protocol.length).startsWith("//"))) {
++    throw new Error("Invalid redirect location");
++  }
++}
++
+ // Support relative routing in internal redirects
+ function normalizeRelativeRoutingRedirectResponse(
+@@ -5136,4 +5147,5 @@ function normalizeRelativeRoutingRedirectResponse(
+   );
+
++  validateRedirectTarget(location, new URL(request.url));
+   if (!ABSOLUTE_URL_REGEX.test(location)) {
+     let trimmedMatches = matches.slice(
+@@ -5177,4 +5189,5 @@ function normalizeRedirectLocation(
+   ];
+
++  validateRedirectTarget(location, currentUrl);
+   if (ABSOLUTE_URL_REGEX.test(location)) {
+     // Strip off the protocol+origin for same-origin + same-basename absolute redirects
+diff --git a/utils.ts b/utils.ts
+index cdcfedc..a13e7ec 100644
+--- a/utils.ts
++++ b/utils.ts
+@@ -968,4 +968,10 @@ type Mutable<T> = {
+ };
+
++function trimRouteSlashes(path: string, minimum = 0): string {
++  let end = path.length;
++  while (end > minimum && path.charCodeAt(end - 1) === 47) end--;
++  return path.slice(0, end);
++}
++
+ /**
+  * Performs pattern matching on a URL pathname and returns information about
+@@ -995,5 +1001,5 @@ export function matchPath<
+
+   let matchedPathname = match[0];
+-  let pathnameBase = matchedPathname.replace(/(.)\/+$/, "$1");
++  let pathnameBase = trimRouteSlashes(matchedPathname, 1);
+   let captureGroups = match.slice(1);
+   let params: Params = compiledParams.reduce<Mutable<Params>>(
+@@ -1003,7 +1009,8 @@ export function matchPath<
+       if (paramName === "*") {
+         let splatValue = captureGroups[index] || "";
+-        pathnameBase = matchedPathname
+-          .slice(0, matchedPathname.length - splatValue.length)
+-          .replace(/(.)\/+$/, "$1");
++        pathnameBase = trimRouteSlashes(
++          matchedPathname.slice(0, matchedPathname.length - splatValue.length),
++          1
++        );
+       }
+
+@@ -1146,5 +1153,6 @@ export function resolvePath(to: To, fromPathname = "/"): Path {
+   let pathname: string;
+   if (toPathname) {
+-    toPathname = removeDoubleSlashes(toPathname);
++    // Normalize browser path separators before collapsing repeated slashes.
++    toPathname = removeDoubleSlashes(toPathname.replace(/[\t\r\n]/g, "").replace(/\\/g, "/"));
+     if (toPathname.startsWith("/")) {
+       pathname = resolvePathname(toPathname.substring(1), "/");
+@@ -1164,5 +1172,5 @@ export function resolvePath(to: To, fromPathname = "/"): Path {
+
+ function resolvePathname(relativePath: string, fromPathname: string): string {
+-  let segments = fromPathname.replace(/\/+$/, "").split("/");
++  let segments = trimRouteSlashes(fromPathname).split("/");
+   let relativeSegments = relativePath.split("/");
+
+@@ -1355,5 +1363,5 @@ export const joinPaths = (paths: string[]): string =>
+  */
+ export const normalizePathname = (pathname: string): string =>
+-  pathname.replace(/\/+$/, "").replace(/^\/*/, "/");
++  trimRouteSlashes(pathname).replace(/^\/*/, "/");
+
+ /**

@@ -28,6 +28,7 @@ const esModules = [
   '@bsull/augurs',
   '@grafana/react-data-grid',
   '@grafana/llm',
+  '@faker-js/faker',
   'pkce-challenge',
   'quickselect',
   'rbush',

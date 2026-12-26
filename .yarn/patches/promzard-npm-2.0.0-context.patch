@@ -1,0 +1,14 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -75,3 +75,8 @@
+-    const body = `(function(${Object.keys(this.#ctx).join(', ')}) { ${files[this.#file]}\n })`
+-    runInThisContext(body, this.#file).apply(this.#ctx, Object.values(this.#ctx))
++    // Context names become formal parameters in the trusted template wrapper.
++    const names = Object.keys(this.#ctx)
++    if (names.some(name => !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name))) {
++      throw new TypeError('Expected simple identifiers for prompt context keys')
++    }
++    const body = `(function(${names.join(', ')}) { ${files[this.#file]}\n })`
++    runInThisContext(body, this.#file).apply(this.#ctx, names.map(name => this.#ctx[name]))
+     this.#ctx.res = mod.exports

@@ -1,0 +1,17 @@
+diff --git a/dist/utils/npm.js b/dist/utils/npm.js
+--- a/dist/utils/npm.js
++++ b/dist/utils/npm.js
+@@ -3,5 +3,5 @@
+ import { pipeline } from 'node:stream/promises';
+ import path, { dirname } from 'path';
+-import { extract } from 'tar/x';
++import { extract } from 'tar';
+ import os from 'os';
+ import { run } from './exec.js';
+@@ -116,5 +116,5 @@
+         setSpinner(packageName, `Downloading tarball for ${packageName}`);
+         await downloadFile(url, tarballPath);
+-        extract({ C: tmpFolderName, file: tarballPath, sync: true });
++        await extract({ cwd: tmpFolderName, file: tarballPath });
+     }
+     else {
