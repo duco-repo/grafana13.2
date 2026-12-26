@@ -1,7 +1,8 @@
 # Source container builds
 
-This source distribution is based on Grafana 13.2.1, with applicable 13.2.2
-security backports, embedded dashboard controls, and theme adjustments.
+This source distribution is based on Grafana 13.2.1, with applicable security
+backports through [13.2.9](../../CHANGELOG.md), embedded dashboard controls,
+and theme adjustments.
 The upstream license and copyright notices remain in place.
 
 Build the default Linux image from the repository root using `Dockerfile`.
@@ -13,6 +14,12 @@ The seven catalog plugins in the lock are installed under
 `/usr/share/grafana/data/plugins-bundled`. Their lock and checksum are stored
 under `/usr/share/grafana/plugin-lock`. Deployment operators should disable
 runtime plugin installation and manage upgrades through reviewed image builds.
+
+Version 13.2.1-e.4 updates the ClickHouse, Infinity, MQTT, PostgreSQL and
+Prometheus plugins. Check the [plugin lock](plugins.lock) for exact versions.
+If PostgreSQL connections previously relied on implicit home-directory files,
+configure their credentials and certificates explicitly before upgrading.
+The experimental plugin frontend sandbox is disabled in this release.
 
 ## Embedded host integration
 

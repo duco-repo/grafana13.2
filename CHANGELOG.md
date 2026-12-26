@@ -1,3 +1,27 @@
+# 13.2.1-e.4 (2026-12-26)
+
+This distribution retains its 13.2.1 base and includes the following upstream security backports.
+
+- [13.2.6](https://github.com/grafana/grafana/releases/tag/v13.2.6) tightens renderer identity checks,
+  SQL expression limits, Git Sync job permissions, folder access and repository path handling
+  (CVE-2026-102589, CVE-2026-107509, CVE-2026-110992, CVE-2026-111024, CVE-2026-13721, CVE-2026-14242).
+- [13.2.7](https://github.com/grafana/grafana/releases/tag/v13.2.7) protects contact point secrets,
+  enforces snapshot deletion permissions and limits login error cookie handling
+  (CVE-2026-107561, CVE-2026-88943, CVE-2026-88960).
+- [13.2.8](https://github.com/grafana/grafana/releases/tag/v13.2.8) omits plugin download URLs from
+  public settings and requires verified signup before accepting invitations
+  (CVE-2026-111006, CVE-2026-88965).
+- [13.2.9](https://github.com/grafana/grafana/releases/tag/v13.2.9) fixes grouped SQL expression
+  evaluation, dashboard move and folder repair permissions, local provisioning path checks and
+  untrusted icons. It disables the experimental plugin frontend sandbox. The setting
+  `enable_frontend_sandbox_for_plugins` no longer has an effect. Only install trusted plugins
+  (CVE-2026-110329, CVE-2026-111023, CVE-2026-119063, CVE-2026-130388, CVE-2026-130389,
+  CVE-2026-130404, CVE-2026-142621).
+
+Additional fixes isolate cached permissions and identities, handle session rotation, and redact
+secrets in alerting import previews. Go moves to 1.26.12 and the Alpine base to 3.24.4.
+See the [container build notes](packaging/container/BUILD.md) for bundled plugin updates.
+
 # 13.2.1-e.3 (2026-10-28)
 
 - Multi-select controls and dashboard variables show one selected value followed immediately

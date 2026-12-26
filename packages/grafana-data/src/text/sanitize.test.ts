@@ -1,4 +1,28 @@
-import { sanitizeTextPanelContent, sanitizeUrl, sanitize, validatePath, PathValidationError } from './sanitize';
+import {
+  sanitizeTextPanelContent,
+  sanitizeUrl,
+  sanitize,
+  validatePath,
+  PathValidationError,
+  textUtil,
+} from './sanitize';
+
+describe('sanitizeUntrustedSVGContent', () => {
+  it('keeps icon geometry and removes document styles, embedded images and outer layout attributes', () => {
+    const markup = textUtil.sanitizeUntrustedSVGContent(
+      '<svg viewBox="0 0 16 16" style="color: blue" transform="translate(0)" overflow="hidden">' +
+        '<style>.line { fill: blue; }</style><image/><g transform="translate(1)"><path d="M1 1L4 4"/></g></svg>'
+    );
+    const root = new DOMParser().parseFromString(markup, 'image/svg+xml').documentElement;
+    expect(root.getAttribute('viewBox')).toBe('0 0 16 16');
+    expect(root.querySelector('style, image')).toBeNull();
+    for (const attr of ['style', 'transform', 'overflow']) {
+      expect(root.hasAttribute(attr)).toBe(false);
+    }
+    expect(root.querySelector('g')?.getAttribute('transform')).toBe('translate(1)');
+    expect(root.querySelector('path')?.getAttribute('d')).toBe('M1 1L4 4');
+  });
+});
 
 describe('sanitizeTextPanelContent', () => {
   it('should allow whitelisted styles in text panel', () => {

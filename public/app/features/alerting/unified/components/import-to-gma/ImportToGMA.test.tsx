@@ -10,6 +10,12 @@ import { grantUserPermissions } from '../../mocks';
 
 import { ImportWizardGate } from './ImportToGMA';
 
+// Expose the editor's current value without requiring Monaco in jsdom.
+jest.mock('@grafana/ui', () => ({
+  ...jest.requireActual('@grafana/ui'),
+  CodeEditor: ({ value }: { value: string }) => <textarea aria-label="Configuration preview" value={value} readOnly />,
+}));
+
 // Spread requireActual so config/locationService/feature-toggle reads stay real; only stub the
 // analytics sink so we can assert the reported payload.
 jest.mock('@grafana/runtime', () => ({
@@ -33,9 +39,15 @@ jest.mock('./steps/Step1AlertmanagerResources', () => {
         setValue('policyTreeName', 'prometheus-prod');
         setValue(
           'notificationsYamlFile',
-          new File(['route:\n  receiver: default\nreceivers:\n  - name: default\n'], 'alertmanager.yaml', {
-            type: 'application/yaml',
-          })
+          new File(
+            [
+              'global:\n  smtp_auth_password: sample-value\nroute:\n  receiver: default\nreceivers:\n  - name: default\n',
+            ],
+            'alertmanager.yaml',
+            {
+              type: 'application/yaml',
+            }
+          )
         );
         setValue('notificationsTemplateFiles', [
           new File(['{{ define "email" }}{{ end }}'], 'email.tmpl', { type: 'text/plain' }),
@@ -63,7 +75,10 @@ const mockReportInteraction = jest.mocked(reportInteraction);
 beforeEach(() => {
   mockReportInteraction.mockClear();
   // Default: the notifications import succeeds. Individual tests override this to force a failure.
-  server.use(http.post(CONVERT_URL, () => HttpResponse.json({ status: 'success' })));
+  server.use(
+    http.post(CONVERT_URL, () => HttpResponse.json({ status: 'success' })),
+    http.get('/api/alert-notifiers', () => HttpResponse.json([]))
+  );
   grantUserPermissions([
     AccessControlAction.AlertingNotificationsWrite,
     AccessControlAction.AlertingRuleCreate,
@@ -175,7 +190,7 @@ describe('ImportToGMA wizard — step 1 dry-run gating & review', () => {
     expect(screen.queryByRole('group', { name: /import alert rules/i })).not.toBeInTheDocument();
   });
 
-  it('lists the uploaded template files in the review step', async () => {
+  async function openReview() {
     const { user } = render(<ImportWizardGate />);
 
     // Method -> Notifications
@@ -198,7 +213,39 @@ describe('ImportToGMA wizard — step 1 dry-run gating & review', () => {
     // Skip Rules -> Review
     await user.click(await screen.findByTestId(selectors.pages.Alerting.ImportToGMA.skipButton));
 
-    // The review notifications card lists the uploaded template files by name.
+    return user;
+  }
+
+  it('lists the uploaded template files in the review step', async () => {
+    await openReview();
     expect(await screen.findByText('email.tmpl, slack.tmpl')).toBeInTheDocument();
+  });
+
+  it('hides notification secrets by default and resets the reveal choice on close', async () => {
+    const user = await openReview();
+    const button = await screen.findByRole('button', { name: /will import this configuration/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('Configuration preview');
+    expect(editor.value).toContain('receiver: default');
+    expect(editor.value).toContain('<redacted>');
+    expect(editor.value).not.toContain('sample-value');
+    await user.click(screen.getByRole('button', { name: 'Reveal secrets' }));
+    expect(editor.value).toContain('sample-value');
+    await user.click(screen.getByText('Close'));
+    await user.click(button);
+    expect((await screen.findByLabelText<HTMLTextAreaElement>('Configuration preview')).value).toContain('<redacted>');
+  });
+
+  it('withholds notification content when integration schemas are unavailable', async () => {
+    server.use(http.get('/api/alert-notifiers', () => HttpResponse.json({}, { status: 500 })));
+    const user = await openReview();
+    const button = await screen.findByRole('button', { name: /will import this configuration/i });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    const editor = await screen.findByLabelText<HTMLTextAreaElement>('Configuration preview');
+    expect(editor.value).toContain('could not be safely previewed');
+    expect(editor.value).not.toContain('sample-value');
+    expect(screen.getByRole('button', { name: 'Reveal secrets' })).toBeDisabled();
   });
 });
